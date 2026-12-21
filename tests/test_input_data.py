@@ -60,6 +60,36 @@ def test_weather_strings_accept_supported_layouts(row):
     assert values == (20, 10, 15, 2, 0)
 
 
+# Parameter files
+
+
+@pytest.mark.parametrize("line", ["SimStart 04/01/2023", "SimEnd: 04/30/2023", "[Colony]"])
+def test_parameter_file_rejects_line_without_equals(tmp_path, line):
+    path = tmp_path / "parameters.txt"
+    path.write_text(f"# Colony\n\nICWorkerAdults=77\n{line}\n")
+    model = PyBeePop()
+    previous = model.get_parameters()
+
+    with pytest.raises(BeepopParameterError) as error:
+        model.load_parameter_file(path)
+
+    assert "Line 4" in str(error.value)
+    assert line in str(error.value)
+    assert model.get_parameters() == previous
+    assert model.parameter_file is None
+
+    engine = BeePop()
+    assert not engine.load_parameter_file(path)
+    assert "Line 4" in engine.get_error_list()[1][-1]
+
+
+def test_parameter_file_ignores_blank_and_comment_lines(tmp_path):
+    path = tmp_path / "parameters.txt"
+    path.write_text("# A comment\n\n   \n  # Indented comment\nICWorkerAdults = 77\n")
+    model = PyBeePop(parameter_file=path)
+    assert model.get_parameters()["icworkeradults"] == "77"
+
+
 # Reported settings
 
 

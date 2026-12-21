@@ -271,7 +271,8 @@ class PyBeePop:
 
         Raises:
             FileNotFoundError: If the provided file does not exist at the specified path.
-            ValueError: If a listed parameter is not a valid BeePop+ parameter.
+            ValueError: If a listed parameter is not a valid BeePop+ parameter, or if a
+                line is not blank, a '#' comment, or in 'parameter=value' format.
         """
         if not os.path.isfile(parameter_file):
             raise FileNotFoundError(
