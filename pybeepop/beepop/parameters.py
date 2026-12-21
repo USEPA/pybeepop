@@ -1,4 +1,4 @@
-"""Type and range specifications for numeric BeePop+ parameters.
+"""File parsing and type and range specifications for BeePop+ parameters.
 
 Every numeric parameter accepted by VarroaPopSession.update_colony_parameters() is
 listed in PARAMETER_SPECS with the range it accepts. Values outside that range are
@@ -15,6 +15,18 @@ from dataclasses import dataclass
 
 INTEGER = "Integer"
 FLOAT = "Float"
+
+
+def read_parameter_file(file_path: str) -> list[tuple[str, str]]:
+    """Read parameter entries in order, retaining repeated keys."""
+    entries = []
+    with open(file_path, "r") as handle:
+        for line in handle:
+            line = line.strip()
+            if not line.startswith("#") and "=" in line:
+                name, value = line.split("=", 1)
+                entries.append((name.strip(), value.strip()))
+    return entries
 
 
 @dataclass(frozen=True)

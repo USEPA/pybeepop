@@ -161,6 +161,8 @@ class PyBeePop:
         """
         Set BeePop+ parameters based on a dictionary {parameter: value}.
 
+        If the update fails, no parameters in the dictionary are applied.
+
         Args:
             parameters (dict): Dictionary of BeePop+ parameters {parameter: value}. See https://doi.org/10.3390/ecologies3030022 or the documentation for valid parameters.
 
@@ -257,6 +259,8 @@ class PyBeePop:
         """
         Load a .txt file of parameter values to set. Each row of the file is a string with the format 'parameter=value'.
 
+        If loading fails, the previous parameter values and file path are unchanged.
+
         Args:
             parameter_file (str): Path to a txt file of BeePop+ parameters. See https://doi.org/10.3390/ecologies3030022 or the documentation for valid parameters.
 
@@ -268,13 +272,12 @@ class PyBeePop:
             raise FileNotFoundError(
                 f"Paramter file does not exist at path: {parameter_file}!"
             )
-        self.parameter_file = parameter_file
-
         # Load parameter file via adapter
         # Note: adapter will raise ValueError for invalid parameters
-        success = self.engine.load_parameter_file(self.parameter_file)
+        success = self.engine.load_parameter_file(parameter_file)
         if not success:
             raise RuntimeError("Failed to load parameter file")
+        self.parameter_file = parameter_file
 
     def load_residue_file(self, residue_file):
         """

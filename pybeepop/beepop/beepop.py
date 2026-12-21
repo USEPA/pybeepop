@@ -53,6 +53,7 @@ Notes:
     and analysis integration.
 """
 
+from copy import copy, deepcopy
 from datetime import datetime, timedelta
 import re
 import io
@@ -60,6 +61,7 @@ import pandas as pd
 from typing import List, Tuple, Optional, Any
 from pybeepop.beepop.session import VarroaPopSession
 from pybeepop.beepop.colony import Colony
+from pybeepop.beepop.parameters import read_parameter_file
 from pybeepop.beepop.weatherevents import Event, WeatherEvents
 from pybeepop.beepop.nutrientcontaminationtable import (
     SNCElement,
@@ -320,39 +322,9 @@ class BeePop:
             bool: True if file was loaded and parameters set successfully
         """
         try:
-            with open(file_path, "r") as f:
-                lines = f.readlines()
-
-            # Parse lines into key=value pairs (matching PyBeePop implementation)
-            parameter_pairs = []
-            for line in lines:
-                # Remove whitespace and newlines, skip empty lines and comments
-                clean_line = line.replace(" ", "").replace("\n", "").strip()
-                if clean_line and not clean_line.startswith("#") and "=" in clean_line:
-                    parameter_pairs.append(clean_line)
-
-            if not parameter_pairs:
-                if self._is_error_reporting_enabled():
-                    self._add_to_error_list(
-                        f"No valid parameters found in file: {file_path}"
-                    )
-                return False
-
-            # Use existing set_ic_variables_v method to set all parameters
-            success = self.set_ic_variables_v(parameter_pairs, reset_ics=False)
-
-            if success:
-                if self._is_info_reporting_enabled():
-                    self._add_to_info_list(
-                        f"Loaded {len(parameter_pairs)} parameters from {file_path}"
-                    )
-            else:
-                if self._is_error_reporting_enabled():
-                    self._add_to_error_list(
-                        f"Failed to load parameters from {file_path}"
-                    )
-
-            return success
+            return self._apply_parameter_file_entries(
+                file_path, read_parameter_file(file_path)
+            )
 
         except FileNotFoundError:
             if self._is_error_reporting_enabled():
@@ -364,6 +336,25 @@ class BeePop:
                     f"Error loading parameter file {file_path}: {str(e)}"
                 )
             return False
+
+    def _apply_parameter_file_entries(
+        self, file_path: str, entries: list[tuple[str, str]]
+    ) -> bool:
+        if not entries:
+            if self._is_error_reporting_enabled():
+                self._add_to_error_list(f"No valid parameters found in file: {file_path}")
+            return False
+
+        # Preserve parameter files' existing handling of spaces inside entries.
+        pairs = [f"{name}={value}".replace(" ", "") for name, value in entries]
+        if not self.set_ic_variables_v(pairs, reset_ics=False):
+            if self._is_error_reporting_enabled():
+                self._add_to_error_list(f"Failed to load parameters from {file_path}")
+            return False
+
+        if self._is_info_reporting_enabled():
+            self._add_to_info_list(f"Loaded {len(entries)} parameters from {file_path}")
+        return True
 
     # Initial Conditions Methods
 
@@ -410,7 +401,7 @@ class BeePop:
     def set_ic_variables_v(self, nv_pairs: List[str], reset_ics: bool = True) -> bool:
         """
         Port of SetICVariablesV().
-        Set initial condition variables from list of name=value pairs.
+        Apply all initial condition variables together, or leave them unchanged.
 
         Args:
             nv_pairs: List of "name=value" strings
@@ -419,6 +410,34 @@ class BeePop:
         Returns:
             bool: True if successful
         """
+        try:
+            if not nv_pairs and not reset_ics:
+                return True
+
+            staged = copy(self)
+            # Only Latitude mutates weather during a parameter update.
+            changes_latitude = any(
+                pair.partition("=")[0].strip().lower() == "latitude"
+                for pair in nv_pairs
+            )
+            memo = (
+                {} if changes_latitude else {id(self.session.weather): self.session.weather}
+            )
+            staged.session = deepcopy(self.session, memo)
+            error_count = len(staged.session.get_error_list())
+            if not staged._apply_ic_variables(nv_pairs, reset_ics):
+                for error in staged.session.get_error_list()[error_count:]:
+                    self._add_to_error_list(error)
+                return False
+
+            self.session = staged.session
+            return True
+        except Exception as e:
+            if self._is_error_reporting_enabled():
+                self._add_to_error_list(f"Error applying parameter batch: {e}")
+            return False
+
+    def _apply_ic_variables(self, nv_pairs: List[str], reset_ics: bool) -> bool:
         try:
             if reset_ics:
                 # Clear date range value lists before loading new ICs

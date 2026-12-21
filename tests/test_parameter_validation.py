@@ -2,13 +2,14 @@
 
 import csv
 import os
+from datetime import datetime
 
 import pytest
 
 from pybeepop import PyBeePop
 from pybeepop.beepop.parameters import INTEGER, PARAMETER_SPECS, _parse_bound
 from pybeepop.beepop.session import VarroaPopSession
-from pybeepop.exceptions import BeepopParameterError
+from pybeepop.exceptions import BeepopParameterError, BeepopRuntimeError
 
 CSV_PATH = os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
@@ -308,3 +309,76 @@ def test_rejected_parameter_does_not_block_later_valid_parameters():
 
     model.set_parameters({"AIAdultSlope": 4})
     assert model.get_parameters()["aiadultslope"] == 4
+
+
+def test_invalid_date_rolls_back_parameter_update():
+    model = PyBeePop()
+    model.set_parameters({"SimStart": "04/01/2023", "SimEnd": "04/30/2023"})
+    previous = model.get_parameters()
+
+    with pytest.raises(BeepopRuntimeError, match="Invalid simend date"):
+        model.set_parameters({"SimStart": "04/02/2023", "SimEnd": "not-a-date"})
+
+    assert model.engine.model.session.get_sim_start() == datetime(2023, 4, 1)
+    assert model.get_parameters() == previous
+
+    model.set_parameters({"SimStart": "04/02/2023", "SimEnd": "05/01/2023"})
+    assert model.engine.model.session.get_sim_start() == datetime(2023, 4, 2)
+    assert model.get_parameters()["simstart"] == "04/02/2023"
+
+
+def test_failed_parameter_file_preserves_schedule_and_file_path(tmp_path):
+    original = tmp_path / "original.txt"
+    original.write_text("VTData=04/01/2023,1,60\n", encoding="ascii")
+    replacement = tmp_path / "replacement.txt"
+    schedule = (
+        "# Replace the schedule\nVTData = Clear\n"
+        "VTData = 04/08/2023, 1, 70\nVTData=04/15/2023,1,80\n"
+    )
+    replacement.write_text(schedule + "SimEnd=not-a-date\n", encoding="ascii")
+    model = PyBeePop(parameter_file=original)
+    previous = model.get_parameters()
+
+    with pytest.raises(BeepopRuntimeError, match="Invalid simend date"):
+        model.load_parameter_file(replacement)
+
+    assert model.parameter_file == original
+    assert model.get_parameters() == previous
+    treatments = model.engine.model.session.colony.m_mite_treatment_info
+    assert [item.start_time for item in treatments.items] == [datetime(2023, 4, 1)]
+
+    replacement.write_text(schedule, encoding="ascii")
+    model.load_parameter_file(replacement)
+
+    assert model.parameter_file == replacement
+    treatments = model.engine.model.session.colony.m_mite_treatment_info
+    assert [item.start_time for item in treatments.items] == [
+        datetime(2023, 4, 8),
+        datetime(2023, 4, 15),
+    ]
+
+
+def test_failed_engine_batch_does_not_reset_treatments():
+    from pybeepop.beepop import BeePop
+
+    engine = BeePop()
+    assert engine.set_ic_variables_v(["VTData=04/01/2023,1,60"])
+
+    assert not engine.set_ic_variables_v(["SimEnd=not-a-date"])
+    treatments = engine.session.colony.m_mite_treatment_info
+    assert [item.start_time for item in treatments.items] == [datetime(2023, 4, 1)]
+
+
+def test_failed_latitude_update_preserves_loaded_weather(tmp_path):
+    weather_file = tmp_path / "weather.csv"
+    weather_file.write_text("06/16/2014,20,10,15,2,0\n", encoding="ascii")
+    model = PyBeePop(weather_file=weather_file, latitude=30)
+    session = model.engine.model.session
+    daylight = session.weather.events[0].daylight_hours
+
+    with pytest.raises(BeepopRuntimeError, match="Invalid simend date"):
+        model.set_parameters({"Latitude": 60, "SimEnd": "not-a-date"})
+
+    session = model.engine.model.session
+    assert session.weather.get_latitude() == 30
+    assert session.weather.events[0].daylight_hours == daylight

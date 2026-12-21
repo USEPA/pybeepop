@@ -6,10 +6,11 @@ to the BeepopEngineInterface protocol.
 """
 
 import os
+from collections.abc import Iterable
 from typing import Dict, Optional, Type
 import pandas as pd
 
-from .beepop.parameters import validate_parameter
+from .beepop.parameters import read_parameter_file, validate_parameter
 from .exceptions import (
     BeepopException,
     BeepopParameterError,
@@ -115,6 +116,16 @@ class PythonEngineAdapter:
             engine_type=self.engine_type,
         )
 
+    def _validate_parameters(self, entries: Iterable[tuple[str, str]]) -> None:
+        for name, value in entries:
+            if name.lower() not in self._valid_parameters_lower:
+                self._raise_with_log(
+                    BeepopParameterError, invalid_parameter_message(name)
+                )
+            ok, _, error = validate_parameter(name.lower(), str(value).strip(), name)
+            if not ok:
+                self._raise_with_log(BeepopParameterError, error)
+
     def set_parameters(self, parameters: Dict[str, str]) -> Dict[str, str]:
         """
         Set parameters, converting from dict to list format.
@@ -127,17 +138,7 @@ class PythonEngineAdapter:
             BeepopRuntimeError: If parameters cannot be set
         """
         try:
-            # Validate parameter names and values
-            for par_name, par_value in parameters.items():
-                if par_name.lower() not in self._valid_parameters_lower:
-                    self._raise_with_log(
-                        BeepopParameterError, invalid_parameter_message(par_name)
-                    )
-                ok, _, error = validate_parameter(
-                    par_name.lower(), str(par_value).strip(), par_name
-                )
-                if not ok:
-                    self._raise_with_log(BeepopParameterError, error)
+            self._validate_parameters(parameters.items())
 
             # Convert dict to list format
             param_list = [f"{k}={v}" for k, v in parameters.items()]
@@ -172,40 +173,11 @@ class PythonEngineAdapter:
             BeepopRuntimeError: If parameters cannot be loaded
         """
         try:
-            # Try to open and read file to catch OSError early
-            with open(file_path, "r") as f:
-                lines = f.readlines()
-
-            # Validate parameter names and values before loading
-            for line in lines:
-                clean_line = line.strip()
-                if clean_line and not clean_line.startswith("#") and "=" in clean_line:
-                    raw_name, raw_value = clean_line.split("=", 1)
-                    param_name = raw_name.strip().lower()
-                    if param_name not in self._valid_parameters_lower:
-                        self._raise_with_log(
-                            BeepopParameterError,
-                            invalid_parameter_message(raw_name.strip()),
-                        )
-                    ok, _, error = validate_parameter(
-                        param_name, raw_value.strip(), raw_name.strip()
-                    )
-                    if not ok:
-                        self._raise_with_log(BeepopParameterError, error)
-
-            success = self.model.load_parameter_file(file_path)
-
-            # If successful, parse file to track parameters
+            entries = read_parameter_file(file_path)
+            self._validate_parameters(entries)
+            success = self.model._apply_parameter_file_entries(file_path, entries)
             if success:
-                for line in lines:
-                    clean_line = line.strip()
-                    if (
-                        clean_line
-                        and not clean_line.startswith("#")
-                        and "=" in clean_line
-                    ):
-                        key, value = clean_line.split("=", 1)
-                        self._parameters[key.strip()] = value.strip()
+                self._parameters.update(entries)
                 return True
             else:
                 self._raise_with_log(BeepopRuntimeError, "Error loading parameter file")
