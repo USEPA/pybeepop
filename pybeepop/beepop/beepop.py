@@ -415,6 +415,7 @@ class BeePop:
             if not nv_pairs and not reset_ics:
                 return True
 
+            nv_pairs = list(nv_pairs)
             staged = copy(self)
             # Only Latitude mutates weather during a parameter update.
             changes_latitude = any(

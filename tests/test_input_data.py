@@ -226,3 +226,14 @@ def test_residue_load_replaces_previous_data(tmp_path):
     values = [(r.nc_nectar_cont, r.nc_pollen_cont) for r in table.cont_date_array]
     assert values == [(5e-6, 6e-6)]
     assert model.residue_file == second
+
+
+# Engine parameter updates
+
+
+def test_engine_applies_parameters_from_a_generator():
+    engine = BeePop()
+    pairs = ["ICWorkerAdults=777", "Latitude=44"]
+    assert engine.set_ic_variables_v((pair for pair in pairs), reset_ics=False)
+    assert engine.session.get_colony().m_init_cond.m_workerAdultsField == 777
+    assert engine.get_latitude() == (True, 44)
