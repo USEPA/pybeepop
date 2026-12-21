@@ -346,7 +346,7 @@ class BeePop:
                 self._add_to_error_list(f"No valid parameters found in file: {file_path}")
             return False
 
-        # Preserve parameter files' existing handling of spaces inside entries.
+        # Spaces inside parameter file entries are ignored.
         pairs = [f"{name}={value}".replace(" ", "") for name, value in entries]
         if not self.set_ic_variables_v(pairs, reset_ics=False):
             if self._is_error_reporting_enabled():
@@ -494,7 +494,10 @@ class BeePop:
     def set_weather_s(self, weather_event_string: str) -> bool:
         """
         Port of SetWeatherS().
-        Set weather from a single weather event string.
+        Append one day of weather from a weather event string.
+
+        If weather is already loaded, the record must be for the day after the last
+        loaded day. Call clear_weather() first to start a new record.
 
         Args:
             weather_event_string: Weather string in format: "Date,MaxTemp,MinTemp,AvgTemp,Windspeed,Rainfall,DaylightHours"
@@ -507,7 +510,11 @@ class BeePop:
     def set_weather_v(self, weather_event_string_list: List[str]) -> bool:
         """
         Port of SetWeatherV().
-        Set weather from a list of weather event strings.
+        Append weather from a list of weather event strings.
+
+        Records must be for consecutive days and, if weather is already loaded, start
+        the day after the last loaded day. If any record is rejected, none are added.
+        Call clear_weather() first to start a new record.
 
         Args:
             weather_event_string_list: List of weather strings
