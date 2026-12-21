@@ -733,7 +733,23 @@ class Colony:
         self.m_CurrentForagerLifespan = self.m_init_cond.m_ForagerLifespan
         self.m_days_since_egg_laying_began = self.m_adult_age_delay_limit
 
+        for bee_list in (
+            self.deggs,
+            self.weggs,
+            self.dlarv,
+            self.wlarv,
+            self.capdrn,
+            self.capwkr,
+            self.dadl,
+            self.wadl,
+            self.foragers,
+        ):
+            bee_list.clear()
+            bee_list.caboose = bee_list.get_bee_class()(0)
+        self.foragers.clear_pending_foragers()
+
         # Initialize Queen
+        self.queen = Queen()
         self.queen.set_strength(self.m_init_cond.m_QueenStrength)
 
         # CRITICAL: Set forager length again to match C++ InitializeBees() exactly

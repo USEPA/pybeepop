@@ -12,7 +12,7 @@ Do not adjust tolerances to make a failure disappear.
 
 import pytest
 
-from golden_scenarios import SCENARIOS, build_model, golden_path
+from golden_scenarios import SCENARIOS, build_model, configure_model, golden_path
 
 pd = pytest.importorskip("pandas")
 
@@ -83,6 +83,30 @@ def test_output_matches_golden_fixture(scenario_name):
         + "\n".join(mismatches)
         + "\n\nIf this change is intended, run `python tests/regenerate_golden.py` "
         "and review the diff."
+    )
+
+
+@pytest.mark.parametrize("scenario_name", sorted(SCENARIOS))
+def test_repeated_runs_give_identical_output(scenario_name):
+    model = configure_model(scenario_name)
+    first = model.run_model().copy()
+
+    for _ in range(2):
+        pd.testing.assert_frame_equal(model.run_model(), first, check_exact=True)
+
+
+def test_run_after_parameter_change_matches_new_instance():
+    changes = {"ICWorkerAdults": 9000, "ICQueenStrength": 3, "ICForagerLifespan": 8}
+
+    reused = configure_model("foliar")
+    reused.run_model()
+    reused.set_parameters(changes)
+
+    fresh = configure_model("foliar")
+    fresh.set_parameters(changes)
+
+    pd.testing.assert_frame_equal(
+        reused.run_model(), fresh.run_model(), check_exact=True
     )
 
 
