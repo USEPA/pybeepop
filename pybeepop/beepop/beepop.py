@@ -55,6 +55,7 @@ Notes:
 
 from copy import copy, deepcopy
 from datetime import datetime, timedelta
+import math
 import re
 import io
 import pandas as pd
@@ -527,7 +528,9 @@ class BeePop:
                 if event is None:
                     if self._is_error_reporting_enabled():
                         self._add_to_error_list(
-                            f"Bad Weather String Format: {weather_str}"
+                            f"Bad Weather String Format: {weather_str}. Expected "
+                            "Date,MaxTemp,MinTemp,AvgTemp,Windspeed,Rainfall with a "
+                            "valid date and no blank or non-finite values."
                         )
                     return False
                 events.append(event)
@@ -1077,8 +1080,8 @@ class BeePop:
             Event object or None if parsing failed
         """
         try:
-            # Split by comma or space
-            tokens = re.split(r"[,\s]+", weather_string.strip())
+            # A comma or tab always separates two fields, so blank fields are kept.
+            tokens = re.split(r" *[,\t] *| +", weather_string.strip())
 
             if len(tokens) < 6:
                 return None
@@ -1100,6 +1103,10 @@ class BeePop:
                 windspeed = float(tokens[4])
                 rainfall = float(tokens[5])
             except (ValueError, IndexError):
+                return None
+            if not all(
+                map(math.isfinite, (max_temp, min_temp, avg_temp, windspeed, rainfall))
+            ):
                 return None
 
             # Create event
