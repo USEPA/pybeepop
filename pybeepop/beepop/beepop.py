@@ -53,7 +53,7 @@ Notes:
     and analysis integration.
 """
 
-from datetime import datetime
+from datetime import datetime, timedelta
 import re
 import io
 import pandas as pd
@@ -485,15 +485,16 @@ class BeePop:
             weather_events = self._get_weather()
             event = self._weather_string_to_event(weather_event_string)
 
-            if event and weather_events:
-                if hasattr(event, "update_forage_attribute_for_event") and hasattr(
-                    self.session, "get_latitude"
-                ):
-                    event.update_forage_attribute_for_event(
-                        self.session.get_latitude(), getattr(event, "windspeed", 0.0)
-                    )
-                if hasattr(weather_events, "add_event"):
-                    weather_events.add_event(event)
+            if event is not None and weather_events is not None:
+                date_error = self._weather_date_sequence_error(
+                    weather_events.events, [event]
+                )
+                if date_error:
+                    if self._is_error_reporting_enabled():
+                        self._add_to_error_list(date_error)
+                    return False
+                self._update_weather_event_forage(event)
+                weather_events.add_event(event)
                 return True
             else:
                 if self._is_error_reporting_enabled():
@@ -517,32 +518,78 @@ class BeePop:
         Returns:
             bool: True if all successful
         """
+        return self._load_weather_batch(weather_event_string_list, replace=False)
+
+    def _load_weather_batch(self, weather_strings: List[str], *, replace: bool) -> bool:
         try:
-            success = True
-            for weather_str in weather_event_string_list:
-                if not self.set_weather_s(weather_str):
-                    success = False
-                    break
-
             weather = self.session.get_weather()
-            if weather and weather.get_total_events() > 0:
-                # Only set simulation dates from weather if they haven't been explicitly set
-                # This preserves user-defined SimStart/SimEnd parameters
-                if (
-                    not hasattr(self.session, "_sim_dates_explicitly_set")
-                    or not self.session._sim_dates_explicitly_set
-                ):
-                    self.session.set_sim_start(weather.get_beginning_time())
-                    self.session.set_sim_end(weather.get_ending_time())
-                weather.set_initialized(True)
-            else:
-                success = False
+            if weather is None:
+                return False
 
-            return success
+            events = []
+            for weather_str in weather_strings:
+                event = self._weather_string_to_event(weather_str)
+                if event is None:
+                    if self._is_error_reporting_enabled():
+                        self._add_to_error_list(
+                            f"Bad Weather String Format: {weather_str}"
+                        )
+                    return False
+                events.append(event)
+
+            existing_events = [] if replace else weather.events
+            if not events and not existing_events:
+                if self._is_error_reporting_enabled():
+                    self._add_to_error_list("No weather records to load.")
+                return False
+
+            date_error = self._weather_date_sequence_error(existing_events, events)
+            if date_error:
+                if self._is_error_reporting_enabled():
+                    self._add_to_error_list(date_error)
+                return False
+
+            for event in events:
+                self._update_weather_event_forage(event)
+
+            if replace:
+                weather.clear_all_events()
+            weather.events.extend(events)
+
+            if not self.session._sim_dates_explicitly_set:
+                self.session.sim_start_time = weather.get_beginning_time()
+                self.session.sim_end_time = weather.get_ending_time()
+            weather.set_initialized(True)
+            return True
         except Exception as e:
             if self.session.is_error_reporting_enabled():
-                self.session.add_to_error_list(f"Exception in set_weather_v: {str(e)}")
+                self.session.add_to_error_list(f"Error loading weather records: {e}")
             return False
+
+    def _update_weather_event_forage(self, event) -> None:
+        if hasattr(event, "update_forage_attribute_for_event") and hasattr(
+            self.session, "get_latitude"
+        ):
+            event.update_forage_attribute_for_event(
+                self.session.get_latitude(), getattr(event, "windspeed", 0.0)
+            )
+
+    @staticmethod
+    def _weather_date_sequence_error(existing_events, new_events) -> Optional[str]:
+        previous_date = existing_events[-1].time.date() if existing_events else None
+        for event in new_events:
+            current_date = event.time.date()
+            if previous_date is not None and current_date != previous_date + timedelta(
+                days=1
+            ):
+                expected_date = previous_date + timedelta(days=1)
+                return (
+                    "Weather dates must be consecutive daily records; "
+                    f"expected {expected_date:%m/%d/%Y}, got "
+                    f"{current_date:%m/%d/%Y}."
+                )
+            previous_date = current_date
+        return None
 
     def clear_weather(self) -> bool:
         """
@@ -562,7 +609,7 @@ class BeePop:
 
     def set_weather_from_file(self, file_path: str, delimiter: str = None) -> bool:
         """
-        Helper method to load weather data from a CSV or tab-separated file.
+        Replace weather data with records from a CSV or tab-separated file.
 
         Args:
             file_path: Path to the weather file
@@ -634,8 +681,7 @@ class BeePop:
                         )
                     return False
 
-            # Use set_weather_v to process all weather strings
-            return self.set_weather_v(weather_strings)
+            return self._load_weather_batch(weather_strings, replace=True)
 
         except FileNotFoundError:
             if self._is_error_reporting_enabled():

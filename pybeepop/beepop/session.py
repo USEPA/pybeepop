@@ -156,6 +156,7 @@ class VarroaPopSession:
         # Simulation Data
         self.sim_start_time = None
         self.sim_end_time = None
+        self._sim_dates_explicitly_set = False
         self.simulation_complete = False
         self.results_ready = False
         # Immigration Data

@@ -186,7 +186,7 @@ Date, MaxTemp(°C), MinTemp(°C), AvgTemp(°C), Windspeed(m/s), Rainfall(mm), Da
 
 Example: `"01/15/2023,12.5,2.1,7.3,3.2,0.0,9.5"`
 
-**Weather File Format:** CSV or tab-separated files are supported. The `set_weather_from_file()` method auto-detects delimiters and handles headers.
+**Weather File Format:** CSV or tab-separated files are supported. Weather rows must be chronological and contain exactly one row per calendar day; duplicate dates, out-of-order rows, and gaps are rejected. A successful `set_weather_from_file()` replaces any previously loaded weather.
 
 ### Initial Conditions Format
 Initial condition pairs should be in "name=value" format:

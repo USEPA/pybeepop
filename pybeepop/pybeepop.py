@@ -228,8 +228,9 @@ class PyBeePop:
         Load a weather file. The file should be a .csv or comma-delimited .txt file where each row denotes:
         Date (MM/DD/YYYY), Max Temp (C), Min Temp (C), Avg Temp (C), Windspeed (m/s), Rainfall (mm), Hours of daylight (optional).
 
-        Note: Loading weather may reset simulation dates (SimStart/SimEnd) to the weather file's date range.
-        Any previously set parameters will be automatically re-applied after weather loading.
+        Records must contain one row per consecutive calendar day. A successful load
+        replaces the previous weather and uses the new file's date range unless
+        simulation dates (SimStart/SimEnd) were explicitly set.
 
         Args:
             weather_file (str): Path to the weather file (csv or txt). See docs/weather_readme.txt and manuscript for format details.
@@ -246,12 +247,11 @@ class PyBeePop:
             raise FileNotFoundError(
                 f"Weather file does not exist at path: {weather_file}!"
             )
-        self.weather_file = weather_file
-
         # Load weather via adapter
-        success = self.engine.load_weather_file(self.weather_file)
+        success = self.engine.load_weather_file(weather_file)
         if not success:
             raise RuntimeError("Failed to load weather file")
+        self.weather_file = weather_file
 
     def load_parameter_file(self, parameter_file):
         """
