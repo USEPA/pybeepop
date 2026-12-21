@@ -237,3 +237,73 @@ def test_engine_applies_parameters_from_a_generator():
     assert engine.set_ic_variables_v((pair for pair in pairs), reset_ics=False)
     assert engine.session.get_colony().m_init_cond.m_workerAdultsField == 777
     assert engine.get_latitude() == (True, 44)
+
+
+# Soil exposure parameters
+
+
+def soil_engine(**overrides):
+    """An engine with weather loaded and the soil pathway enabled."""
+    import datetime as dt
+
+    engine = BeePop()
+    engine.initialize_model()
+    rows = [
+        f"{dt.date(2023, 4, 1) + dt.timedelta(i):%m/%d/%Y},20,10,15,2,0,12"
+        for i in range(40)
+    ]
+    assert engine.set_weather_v(rows)
+    settings = {
+        "SoilEnabled": "true",
+        "ESoilConcentration": "10",
+        "SoilForageBegin": "04/05/2023",
+        "SoilForageEnd": "04/20/2023",
+        "ESoilTheta": "0.25",
+        "ESoilP": "1.4",
+        "ESoilFoc": "0.02",
+        "AIKOC": "100",
+        "AIKOW": "5011.87",
+    }
+    settings.update(overrides)
+    pairs = [f"{name}={value}" for name, value in settings.items() if value is not None]
+    assert engine.set_ic_variables_v(pairs, reset_ics=False)
+    return engine
+
+
+def incoming_pollen_residue(engine, day=8):
+    """Grams AI per gram of incoming pollen, on a day inside the forage window."""
+    return engine.session.get_colony().get_incoming_pollen_pesticide_concentration(day)
+
+
+def test_soil_exposure_requires_a_positive_kow():
+    engine = soil_engine(AIKOW=None)
+
+    assert not engine.run_simulation()
+    assert "AIKOW is not set" in engine.get_error_list()[1][-1]
+
+
+@pytest.mark.parametrize("theta", ["0", "0.25", "1"])
+def test_soil_exposure_is_computed_across_the_soil_water_range(theta):
+    """A zero soil water content is valid and must not skip the soil pathway."""
+    engine = soil_engine(ESoilTheta=theta)
+
+    assert incoming_pollen_residue(engine) > 0
+    assert engine.run_simulation()
+
+
+def test_kow_is_used_as_a_linear_value():
+    """AIKOW is the linear Kow, so BeePop+ takes log10 of it internally."""
+    as_linear = incoming_pollen_residue(soil_engine(AIKOW="5011.87"))
+    as_log = incoming_pollen_residue(soil_engine(AIKOW="3.7"))
+
+    assert as_linear == pytest.approx(8.0788e-05, rel=1e-4)
+    assert as_log < as_linear / 20
+
+
+def test_nectar_and_pollen_share_the_soil_uptake_factors():
+    engine = soil_engine()
+    colony = engine.session.get_colony()
+
+    assert colony.get_incoming_nectar_pesticide_concentration(
+        8
+    ) == pytest.approx(incoming_pollen_residue(engine))

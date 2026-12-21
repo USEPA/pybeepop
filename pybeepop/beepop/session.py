@@ -332,6 +332,21 @@ class VarroaPopSession:
             )
         return None
 
+    def get_exposure_parameter_error(self):
+        """
+        Return a message if an enabled exposure pathway is missing a parameter it
+        needs, or None if every enabled pathway can be evaluated.
+        """
+        epadata = self.colony.m_epadata if self.colony else None
+        if epadata is None:
+            return None
+        if getattr(epadata, "m_SoilEnabled", False) and epadata.m_AI_KOW <= 0:
+            return (
+                "SoilEnabled is true but AIKOW is not set. Set AIKOW to the linear "
+                "octanol/water partition coefficient, which is 10**logKow, not logKow."
+            )
+        return None
+
     def get_sim_days(self):
         if self.sim_start_time and self.sim_end_time:
             return (self.sim_end_time - self.sim_start_time).days + 1

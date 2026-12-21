@@ -165,6 +165,10 @@ class PyBeePop:
         Args:
             parameters (dict): Dictionary of BeePop+ parameters {parameter: value}. See https://doi.org/10.3390/ecologies3030022 or the documentation for valid parameters.
 
+        Note:
+            AIKOW is the linear octanol/water partition coefficient, not logKow.
+            Convert a published logKow with 10**logKow.
+
         Raises:
             TypeError: If parameters is not a dict.
             ValueError: If a parameter is not a valid BeePop+ parameter.

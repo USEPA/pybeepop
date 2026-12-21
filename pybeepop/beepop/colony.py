@@ -2523,7 +2523,9 @@ class Colony:
                 and cur_date < self.m_epadata.m_SoilForageEnd
                 and self.m_epadata.m_SoilEnabled
             ):
-                if self.m_epadata.m_AI_KOW > 0 or self.m_epadata.m_E_SoilTheta != 0:
+                # m_AI_KOW is the linear partition coefficient; the Briggs uptake
+                # equations below take its base-10 logarithm, so it must be positive.
+                if self.m_epadata.m_AI_KOW > 0:
                     log_kow = math.log10(self.m_epadata.m_AI_KOW)
                     tscf = -0.0648 * (log_kow * log_kow) + 0.241 * log_kow + 0.5822
                     soil_conc = (
@@ -2607,7 +2609,9 @@ class Colony:
                 and cur_date < self.m_epadata.m_SoilForageEnd
                 and self.m_epadata.m_SoilEnabled
             ):
-                if self.m_epadata.m_AI_KOW > 0 or self.m_epadata.m_E_SoilTheta != 0:
+                # m_AI_KOW is the linear partition coefficient; the Briggs uptake
+                # equations below take its base-10 logarithm, so it must be positive.
+                if self.m_epadata.m_AI_KOW > 0:
                     log_kow = math.log10(self.m_epadata.m_AI_KOW)
                     tscf = -0.0648 * (log_kow * log_kow) + 0.241 * log_kow + 0.5822
                     soil_conc = (

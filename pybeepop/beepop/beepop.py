@@ -867,14 +867,18 @@ class BeePop:
 
         Returns:
             bool: True if successful, False if the loaded weather does not cover
-                the simulation dates
+                the simulation dates or an enabled exposure pathway is missing a
+                required parameter
         """
         try:
-            date_error = self.session.get_sim_date_error()
-            if date_error:
-                if self._is_error_reporting_enabled():
-                    self._add_to_error_list(date_error)
-                return False
+            for error in (
+                self.session.get_sim_date_error(),
+                self.session.get_exposure_parameter_error(),
+            ):
+                if error:
+                    if self._is_error_reporting_enabled():
+                        self._add_to_error_list(error)
+                    return False
 
             self.session.initialize_simulation()
             self.session.simulate()
