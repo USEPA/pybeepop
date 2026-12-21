@@ -290,6 +290,8 @@ class PyBeePop:
         Load a .csv or comma-delimited .txt file of pesticide residues in pollen/nectar. Each row should specify Date (MM/DD/YYYY),
         Concentration in nectar (g A.I. / g), Concentration in pollen (g A.I. / g). Values can be in scientific notation (e.g., "9.00E-08").
 
+        A successful load replaces the previous residue data. If loading fails, the previous data and file path are unchanged.
+
         Args:
             residue_file (str): Path to the residue .csv or .txt file. See docs/residue_file_readme.txt and manuscript for format details.
 
@@ -300,12 +302,11 @@ class PyBeePop:
             raise FileNotFoundError(
                 f"Residue file does not exist at path: {residue_file}!"
             )
-        self.residue_file = residue_file
-
         # Load residue file via adapter
-        success = self.engine.load_residue_file(self.residue_file)
+        success = self.engine.load_residue_file(residue_file)
         if not success:
             raise RuntimeError("Failed to load residue file")
+        self.residue_file = residue_file
 
     def run_model(self):
         """

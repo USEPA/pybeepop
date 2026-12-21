@@ -693,7 +693,8 @@ class BeePop:
     def set_contamination_table(self, contamination_table_list: List[str]) -> bool:
         """
         Port of SetContaminationTable().
-        Set contamination table from list of strings.
+        Replace the contamination table with records from a list of strings.
+        The existing table is unchanged if no record is valid.
 
         Args:
             contamination_table_list: List of "Date,NectarConc,PollenConc" strings
@@ -702,23 +703,19 @@ class BeePop:
             bool: True if any items were added successfully
         """
         try:
-            success = False
-            if len(contamination_table_list) > 0:
-                colony = self.session.get_colony()
-                if colony and hasattr(colony, "m_nutrient_ct"):
-                    colony.m_nutrient_ct.remove_all()
+            parsed = map(self._string_to_nutrient_element, contamination_table_list)
+            elements = [element for element in parsed if element is not None]
+            if not elements:
+                if self._is_error_reporting_enabled():
+                    self._add_to_error_list("No valid residue records found.")
+                return False
 
-                    for ct_record in contamination_table_list:
-                        element = self._string_to_nutrient_element(ct_record)
-                        if element:
-                            colony.m_nutrient_ct.add_contaminant_conc(element)
-                            success = True  # Set true if any items are added
-
-                    # Enable contamination table if any items were added successfully
-                    if success:
-                        colony.m_nutrient_ct.nutrient_cont_enabled = True
-
-            return success
+            table = self.session.get_colony().m_nutrient_ct
+            table.remove_all()
+            for element in elements:
+                table.add_contaminant_conc(element)
+            table.nutrient_cont_enabled = True
+            return True
         except Exception as e:
             if self.session.is_error_reporting_enabled():
                 self.session.add_to_error_list(

@@ -136,3 +136,52 @@ def test_latitude_is_consistent_however_it_is_set(tmp_path):
     model.set_latitude(10)
     assert model.get_latitude() == model.current_latitude == 10
     assert model.get_parameters()["latitude"] == 10
+
+
+# Residue files
+
+
+@pytest.mark.parametrize("content", ["", "# comment\n", "not,a,residue\n", "04/01/2023,1e-6\n"])
+def test_failed_residue_load_keeps_previous_data(tmp_path, content):
+    good = tmp_path / "good.csv"
+    good.write_text("Date,Nectar,Pollen\n04/01/2023,1e-6,2e-6\n04/02/2023,3e-6,4e-6\n")
+    bad = tmp_path / "bad.csv"
+    bad.write_text(content)
+    model = PyBeePop(residue_file=good)
+    table = model.engine.model.session.get_colony().m_nutrient_ct
+    previous = list(table.cont_date_array)
+    assert len(previous) == 2
+
+    with pytest.raises(BeepopRuntimeError, match="No valid residue records found"):
+        model.load_residue_file(bad)
+
+    table = model.engine.model.session.get_colony().m_nutrient_ct
+    assert table.cont_date_array == previous
+    assert table.is_enabled()
+    assert model.residue_file == good
+
+
+def test_failed_first_residue_load_leaves_residues_disabled(tmp_path):
+    bad = tmp_path / "bad.csv"
+    bad.write_text("not,a,residue\n")
+    model = PyBeePop()
+
+    with pytest.raises(BeepopRuntimeError):
+        model.load_residue_file(bad)
+
+    assert not model.engine.model.session.get_colony().m_nutrient_ct.is_enabled()
+    assert model.residue_file is None
+
+
+def test_residue_load_replaces_previous_data(tmp_path):
+    first = tmp_path / "first.csv"
+    first.write_text("04/01/2023,1e-6,2e-6\n04/02/2023,1e-6,2e-6\n")
+    second = tmp_path / "second.csv"
+    second.write_text("05/01/2023,5e-6,6e-6\n")
+    model = PyBeePop(residue_file=first)
+    model.load_residue_file(second)
+
+    table = model.engine.model.session.get_colony().m_nutrient_ct
+    values = [(r.nc_nectar_cont, r.nc_pollen_cont) for r in table.cont_date_array]
+    assert values == [(5e-6, 6e-6)]
+    assert model.residue_file == second
