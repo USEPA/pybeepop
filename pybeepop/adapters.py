@@ -78,7 +78,7 @@ class PythonEngineAdapter:
         self.model = BeePop()
         self.engine_type = "python"
         self.verbose = verbose
-        self._parameters = {}  # Track parameters set
+        self._parameters = {}  # Parameters set so far, keyed by lowercase name
 
         # Load valid parameters for validation
         parent = os.path.dirname(os.path.abspath(__file__))
@@ -126,6 +126,9 @@ class PythonEngineAdapter:
             if not ok:
                 self._raise_with_log(BeepopParameterError, error)
 
+    def _record_parameters(self, entries: Iterable[tuple[str, str]]) -> None:
+        self._parameters.update((name.lower(), value) for name, value in entries)
+
     def set_parameters(self, parameters: Dict[str, str]) -> Dict[str, str]:
         """
         Set parameters, converting from dict to list format.
@@ -147,7 +150,7 @@ class PythonEngineAdapter:
             success = self.model.set_ic_variables_v(param_list, reset_ics=False)
 
             if success:
-                self._parameters.update(parameters)
+                self._record_parameters(parameters.items())
                 return parameters
             else:
                 self._raise_with_log(BeepopRuntimeError, "Error setting parameters")
@@ -161,7 +164,7 @@ class PythonEngineAdapter:
 
     def get_parameters(self) -> Dict[str, str]:
         """Get currently set parameters with lowercase keys."""
-        return {k.lower(): v for k, v in self._parameters.items()}
+        return dict(self._parameters)
 
     def load_parameter_file(self, file_path: str) -> bool:
         """
@@ -177,7 +180,7 @@ class PythonEngineAdapter:
             self._validate_parameters(entries)
             success = self.model._apply_parameter_file_entries(file_path, entries)
             if success:
-                self._parameters.update(entries)
+                self._record_parameters(entries)
                 return True
             else:
                 self._raise_with_log(BeepopRuntimeError, "Error loading parameter file")
@@ -265,11 +268,19 @@ class PythonEngineAdapter:
     def set_latitude(self, latitude: float) -> bool:
         """Set latitude via Python engine."""
         try:
-            return self.model.set_latitude(latitude)
+            success = self.model.set_latitude(latitude)
+            if success and "latitude" in self._parameters:
+                self._parameters["latitude"] = latitude
+            return success
         except Exception as e:
             if self.verbose:
                 print(f"Error setting latitude: {e}")
             return False
+
+    def get_latitude(self) -> float:
+        """Get the latitude in use by the Python engine."""
+        _, latitude = self.model.get_latitude()
+        return latitude
 
     def run_simulation(self) -> Optional[pd.DataFrame]:
         """

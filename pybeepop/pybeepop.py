@@ -84,8 +84,7 @@ class PyBeePop:
         # Validate and set latitude
         if not -90 <= latitude <= 90:
             raise ValueError("Latitude must be between -90 and 90 degrees")
-        self.current_latitude = latitude
-        self.engine.set_latitude(self.current_latitude)
+        self.engine.set_latitude(latitude)
 
         # Initialize file paths and parameters
         self.parameter_file = None
@@ -197,8 +196,12 @@ class PyBeePop:
         """
         if not -90 <= latitude <= 90:
             raise ValueError("Latitude must be between -90 and 90 degrees")
-        self.current_latitude = latitude
         self.engine.set_latitude(latitude)
+
+    @property
+    def current_latitude(self):
+        """float: Current latitude in decimal degrees."""
+        return self.engine.get_latitude()
 
     def get_latitude(self):
         """

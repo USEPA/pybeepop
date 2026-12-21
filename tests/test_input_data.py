@@ -58,3 +58,51 @@ def test_weather_strings_accept_supported_layouts(row):
     event = engine.session.get_weather().events[0]
     values = (event.max_temp, event.min_temp, event.temp, event.windspeed, event.rainfall)
     assert values == (20, 10, 15, 2, 0)
+
+
+# Reported settings
+
+
+def test_get_parameters_reports_latest_value_for_any_capitalization(tmp_path):
+    model = PyBeePop()
+
+    model.set_parameters({"ICWorkerAdults": 20000})
+    model.set_parameters({"icworkeradults": 9000})
+    assert model.get_parameters()["icworkeradults"] == 9000
+    colony = model.engine.model.session.get_colony()
+    assert colony.m_init_cond.m_workerAdultsField == 9000
+
+    path = tmp_path / "parameters.txt"
+    path.write_text("ICWORKERADULTS=8000\n")
+    model.load_parameter_file(path)
+    assert model.get_parameters()["icworkeradults"] == "8000"
+
+    model.set_parameters({"ICWorkerAdults": 7000})
+    assert model.get_parameters()["icworkeradults"] == 7000
+
+
+def test_get_parameters_returns_a_copy():
+    model = PyBeePop()
+    model.get_parameters()["icworkeradults"] = "changed"
+    assert model.get_parameters()["icworkeradults"] != "changed"
+
+
+def test_latitude_is_consistent_however_it_is_set(tmp_path):
+    model = PyBeePop(latitude=35)
+    assert model.get_latitude() == model.current_latitude == 35
+
+    model.set_parameters({"Latitude": 60})
+    assert model.get_latitude() == model.current_latitude == 60
+
+    path = tmp_path / "parameters.txt"
+    path.write_text("Latitude=-20.5\n")
+    model.load_parameter_file(path)
+    assert model.get_latitude() == model.current_latitude == -20.5
+
+    with pytest.raises(BeepopParameterError):
+        model.set_parameters({"Latitude": 95})
+    assert model.get_latitude() == -20.5
+
+    model.set_latitude(10)
+    assert model.get_latitude() == model.current_latitude == 10
+    assert model.get_parameters()["latitude"] == 10
