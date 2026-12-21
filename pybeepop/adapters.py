@@ -239,11 +239,8 @@ class PythonEngineAdapter:
         """
         try:
             with open(file_path, "r") as f:
-                lines = [
-                    line.strip()
-                    for line in f
-                    if line.strip() and not line.startswith("#")
-                ]
+                stripped = (line.strip() for line in f)
+                lines = [line for line in stripped if line and not line.startswith("#")]
         except Exception:
             self._raise_with_log(BeepopFileError, "Residue file is invalid.")
 

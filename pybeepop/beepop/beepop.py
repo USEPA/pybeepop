@@ -694,17 +694,29 @@ class BeePop:
         """
         Port of SetContaminationTable().
         Replace the contamination table with records from a list of strings.
-        The existing table is unchanged if no record is valid.
+        The first record may be a header. If any other record is invalid, the existing
+        table is unchanged.
 
         Args:
             contamination_table_list: List of "Date,NectarConc,PollenConc" strings
 
         Returns:
-            bool: True if any items were added successfully
+            bool: True if successful
         """
         try:
-            parsed = map(self._string_to_nutrient_element, contamination_table_list)
-            elements = [element for element in parsed if element is not None]
+            elements = []
+            for index, record in enumerate(contamination_table_list):
+                element = self._string_to_nutrient_element(record)
+                if element is not None:
+                    elements.append(element)
+                elif index > 0 or not self._is_header(record):
+                    if self._is_error_reporting_enabled():
+                        self._add_to_error_list(
+                            f"Bad Residue Record: {record}. Expected "
+                            "Date,NectarConc,PollenConc with a valid date and no "
+                            "blank or non-finite values."
+                        )
+                    return False
             if not elements:
                 if self._is_error_reporting_enabled():
                     self._add_to_error_list("No valid residue records found.")
@@ -1158,6 +1170,14 @@ class BeePop:
         except Exception:
             return None
 
+    @staticmethod
+    def _is_header(record: str) -> bool:
+        """Return True if the first field is text without digits, such as 'Date'."""
+        first_field = re.split(r"[,\s]", record.strip(), maxsplit=1)[0]
+        return any(map(str.isalpha, first_field)) and not any(
+            map(str.isdigit, first_field)
+        )
+
     def _string_to_nutrient_element(self, element_string: str) -> Optional[Any]:
         """
         Port of String2NutrientElement().
@@ -1172,7 +1192,8 @@ class BeePop:
             SNCElement object or None if parsing failed
         """
         try:
-            tokens = re.split(r"[,\s]+", element_string.strip())
+            # A comma or tab always separates two fields, so blank fields are kept.
+            tokens = re.split(r" *[,\t] *| +", element_string.strip())
 
             if len(tokens) < 3:
                 return None
@@ -1191,6 +1212,8 @@ class BeePop:
                 nectar_conc = float(tokens[1])
                 pollen_conc = float(tokens[2])
             except (ValueError, IndexError):
+                return None
+            if not (math.isfinite(nectar_conc) and math.isfinite(pollen_conc)):
                 return None
 
             # Create element

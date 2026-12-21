@@ -141,8 +141,34 @@ def test_latitude_is_consistent_however_it_is_set(tmp_path):
 # Residue files
 
 
-@pytest.mark.parametrize("content", ["", "# comment\n", "not,a,residue\n", "04/01/2023,1e-6\n"])
-def test_failed_residue_load_keeps_previous_data(tmp_path, content):
+@pytest.mark.parametrize(
+    "content, message",
+    [
+        ("", "No valid residue records found"),
+        ("# comment\n", "No valid residue records found"),
+        ("Date,Nectar,Pollen\n", "No valid residue records found"),
+        ("04/01/2023,1e-6\n", "Bad Residue Record: 04/01/2023,1e-6"),
+        ("04/01/20x3,1e-6,2e-6\n", "Bad Residue Record: 04/01/20x3"),
+        (",1e-6,2e-6\n", "Bad Residue Record: ,1e-6"),
+        ("04/01/2023,1e-6,2e-6\n04/32/2023,1e-6,2e-6\n", "Bad Residue Record: 04/32"),
+        ("04/01/2023,1e-6,2e-6\n04/02/2023,,2e-6,9\n", "Bad Residue Record: 04/02"),
+        ("04/01/2023,1e-6,2e-6\n04/02/2023,nan,2e-6\n", "Bad Residue Record: 04/02"),
+        ("04/01/2023,1e-6,2e-6\nDate,Nectar,Pollen\n", "Bad Residue Record: Date"),
+    ],
+    ids=[
+        "empty",
+        "comment-only",
+        "header-only",
+        "missing-column",
+        "bad-first-date",
+        "blank-first-date",
+        "bad-later-date",
+        "blank-value",
+        "nan",
+        "second-header",
+    ],
+)
+def test_failed_residue_load_keeps_previous_data(tmp_path, content, message):
     good = tmp_path / "good.csv"
     good.write_text("Date,Nectar,Pollen\n04/01/2023,1e-6,2e-6\n04/02/2023,3e-6,4e-6\n")
     bad = tmp_path / "bad.csv"
@@ -152,7 +178,7 @@ def test_failed_residue_load_keeps_previous_data(tmp_path, content):
     previous = list(table.cont_date_array)
     assert len(previous) == 2
 
-    with pytest.raises(BeepopRuntimeError, match="No valid residue records found"):
+    with pytest.raises(BeepopRuntimeError, match=message):
         model.load_residue_file(bad)
 
     table = model.engine.model.session.get_colony().m_nutrient_ct
@@ -171,6 +197,21 @@ def test_failed_first_residue_load_leaves_residues_disabled(tmp_path):
 
     assert not model.engine.model.session.get_colony().m_nutrient_ct.is_enabled()
     assert model.residue_file is None
+
+
+@pytest.mark.parametrize(
+    "header",
+    ["", "Date,Nectar,Pollen\n", "Date, Conc 1, Conc 2\n", "  # Note\n\nDate Nectar Pollen\n"],
+    ids=["none", "names", "names-with-digits", "after-comment"],
+)
+@pytest.mark.parametrize("row", ["4/1/2023,1e-6,2e-6", "04/01/2023 , 1E-06\t2E-06", "04/01/23 1e-6 2e-6"])
+def test_residue_file_accepts_supported_layouts(tmp_path, header, row):
+    path = tmp_path / "residues.csv"
+    path.write_text(header + row + "\n")
+    model = PyBeePop(residue_file=path)
+    (record,) = model.engine.model.session.get_colony().m_nutrient_ct.cont_date_array
+    assert f"{record.nc_date:%m/%d/%Y}" == "04/01/2023"
+    assert (record.nc_nectar_cont, record.nc_pollen_cont) == (1e-6, 2e-6)
 
 
 def test_residue_load_replaces_previous_data(tmp_path):
