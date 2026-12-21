@@ -6,3 +6,6 @@ Weather rows must be in chronological order with exactly one row per calendar da
 Duplicate dates, out-of-order dates, and missing days are rejected.
 Loading a valid file replaces any previously loaded weather. A rejected file
 leaves the previous weather unchanged.
+
+The weather must cover every day from SimStart to SimEnd, or the model will not run.
+If either date is not set, the first or last day of the weather file is used.

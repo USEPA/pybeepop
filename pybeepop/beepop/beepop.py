@@ -500,31 +500,7 @@ class BeePop:
         Returns:
             bool: True if successful
         """
-        try:
-            weather_events = self._get_weather()
-            event = self._weather_string_to_event(weather_event_string)
-
-            if event is not None and weather_events is not None:
-                date_error = self._weather_date_sequence_error(
-                    weather_events.events, [event]
-                )
-                if date_error:
-                    if self._is_error_reporting_enabled():
-                        self._add_to_error_list(date_error)
-                    return False
-                self._update_weather_event_forage(event)
-                weather_events.add_event(event)
-                return True
-            else:
-                if self._is_error_reporting_enabled():
-                    self._add_to_error_list(
-                        f"Bad Weather String Format: {weather_event_string}"
-                    )
-                return False
-        except Exception as e:
-            if self._is_error_reporting_enabled():
-                self._add_to_error_list(f"Exception in set_weather_s: {str(e)}")
-            return False
+        return self._load_weather_batch([weather_event_string], replace=False)
 
     def set_weather_v(self, weather_event_string_list: List[str]) -> bool:
         """
@@ -575,9 +551,7 @@ class BeePop:
                 weather.clear_all_events()
             weather.events.extend(events)
 
-            if not self.session._sim_dates_explicitly_set:
-                self.session.sim_start_time = weather.get_beginning_time()
-                self.session.sim_end_time = weather.get_ending_time()
+            self.session.update_sim_dates_from_weather()
             weather.set_initialized(True)
             return True
         except Exception as e:
@@ -872,9 +846,16 @@ class BeePop:
         Initialize and run the simulation.
 
         Returns:
-            bool: True if successful
+            bool: True if successful, False if the loaded weather does not cover
+                the simulation dates
         """
         try:
+            date_error = self.session.get_sim_date_error()
+            if date_error:
+                if self._is_error_reporting_enabled():
+                    self._add_to_error_list(date_error)
+                return False
+
             self.session.initialize_simulation()
             self.session.simulate()
             return True

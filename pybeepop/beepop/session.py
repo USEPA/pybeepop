@@ -156,7 +156,8 @@ class VarroaPopSession:
         # Simulation Data
         self.sim_start_time = None
         self.sim_end_time = None
-        self._sim_dates_explicitly_set = False
+        self._sim_start_explicitly_set = False
+        self._sim_end_explicitly_set = False
         self.simulation_complete = False
         self.results_ready = False
         # Immigration Data
@@ -291,13 +292,45 @@ class VarroaPopSession:
 
     def set_sim_start(self, start):
         self.sim_start_time = start
-        # Mark that simulation dates were explicitly set
-        self._sim_dates_explicitly_set = True
+        self._sim_start_explicitly_set = True
 
     def set_sim_end(self, end):
         self.sim_end_time = end
-        # Mark that simulation dates were explicitly set
-        self._sim_dates_explicitly_set = True
+        self._sim_end_explicitly_set = True
+
+    def update_sim_dates_from_weather(self):
+        """Match simulation dates to the loaded weather, except any set explicitly."""
+        if not self._sim_start_explicitly_set:
+            self.sim_start_time = self.weather.get_beginning_time()
+        if not self._sim_end_explicitly_set:
+            self.sim_end_time = self.weather.get_ending_time()
+
+    def get_sim_date_error(self):
+        """
+        Return a message if the loaded weather cannot cover the simulation dates,
+        or None if it can.
+        """
+        weather_start = self.weather.get_beginning_time()
+        weather_end = self.weather.get_ending_time()
+        if weather_start is None:
+            return "No weather data is loaded."
+
+        start, end = self.sim_start_time, self.sim_end_time
+        if start is None or end is None:
+            return "Simulation start and end dates must both be set."
+
+        weather_range = f"{weather_start:%m/%d/%Y} to {weather_end:%m/%d/%Y}"
+        if start.date() > end.date():
+            return (
+                f"SimStart ({start:%m/%d/%Y}) is after SimEnd ({end:%m/%d/%Y}). "
+                f"The loaded weather covers {weather_range}."
+            )
+        if start.date() < weather_start.date() or end.date() > weather_end.date():
+            return (
+                f"Simulation dates {start:%m/%d/%Y} to {end:%m/%d/%Y} are not fully "
+                f"covered by the loaded weather, which runs from {weather_range}."
+            )
+        return None
 
     def get_sim_days(self):
         if self.sim_start_time and self.sim_end_time:

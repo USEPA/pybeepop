@@ -215,6 +215,8 @@ class PyBeePop:
         also be set directly as SimStart/SimEnd using the set_parameters() or
         load_parameters() methods.
 
+        The loaded weather must cover both dates when run_model() is called.
+
         Args:
             start_date (str): Simulation start date in MM/DD/YYYY format.
             end_date (str): Simulation end date in MM/DD/YYYY format.
@@ -231,8 +233,8 @@ class PyBeePop:
         Date (MM/DD/YYYY), Max Temp (C), Min Temp (C), Avg Temp (C), Windspeed (m/s), Rainfall (mm), Hours of daylight (optional).
 
         Records must contain one row per consecutive calendar day. A successful load
-        replaces the previous weather and uses the new file's date range unless
-        simulation dates (SimStart/SimEnd) were explicitly set.
+        replaces the previous weather. SimStart and SimEnd each default to the first
+        and last day of the new file unless explicitly set.
 
         Args:
             weather_file (str): Path to the weather file (csv or txt). See docs/weather_readme.txt and manuscript for format details.
@@ -306,7 +308,8 @@ class PyBeePop:
         Run the BeePop+ model simulation.
 
         Raises:
-            RuntimeError: If the weather file has not yet been set.
+            RuntimeError: If the weather file has not yet been set, or if the loaded
+                weather does not cover every day from SimStart to SimEnd.
 
         Returns:
             pandas.DataFrame: DataFrame of daily time series results for the BeePop+ run, including colony size, adult workers, brood, eggs, and other metrics.
