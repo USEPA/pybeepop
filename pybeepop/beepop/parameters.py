@@ -1,4 +1,4 @@
-"""Type and range specifications for numeric BeePop+ parameters.
+"""File parsing and type and range specifications for BeePop+ parameters.
 
 Every numeric parameter accepted by VarroaPopSession.update_colony_parameters() is
 listed in PARAMETER_SPECS with the range it accepts. Values outside that range are
@@ -13,8 +13,34 @@ must agree; tests/test_parameter_validation.py compares them row by row.
 import math
 from dataclasses import dataclass
 
+from pybeepop.exceptions import BeepopParameterError
+
 INTEGER = "Integer"
 FLOAT = "Float"
+
+
+def read_parameter_file(file_path: str) -> list[tuple[str, str]]:
+    """Read parameter entries in order, retaining repeated keys.
+
+    Blank lines and lines starting with '#' are ignored.
+
+    Raises:
+        BeepopParameterError: If any other line is not in 'parameter=value' format.
+    """
+    entries = []
+    with open(file_path, "r") as handle:
+        for line_number, line in enumerate(handle, 1):
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            name, separator, value = line.partition("=")
+            if not separator:
+                raise BeepopParameterError(
+                    f"Line {line_number} of {file_path} is not in 'parameter=value' "
+                    f"format: '{line}'. Start comment lines with '#'."
+                )
+            entries.append((name.strip(), value.strip()))
+    return entries
 
 
 @dataclass(frozen=True)

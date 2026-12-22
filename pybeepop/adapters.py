@@ -6,10 +6,11 @@ to the BeepopEngineInterface protocol.
 """
 
 import os
+from collections.abc import Iterable
 from typing import Dict, Optional, Type
 import pandas as pd
 
-from .beepop.parameters import validate_parameter
+from .beepop.parameters import read_parameter_file, validate_parameter
 from .exceptions import (
     BeepopException,
     BeepopParameterError,
@@ -77,7 +78,7 @@ class PythonEngineAdapter:
         self.model = BeePop()
         self.engine_type = "python"
         self.verbose = verbose
-        self._parameters = {}  # Track parameters set
+        self._parameters = {}  # Parameters set so far, keyed by lowercase name
 
         # Load valid parameters for validation
         parent = os.path.dirname(os.path.abspath(__file__))
@@ -115,6 +116,19 @@ class PythonEngineAdapter:
             engine_type=self.engine_type,
         )
 
+    def _validate_parameters(self, entries: Iterable[tuple[str, str]]) -> None:
+        for name, value in entries:
+            if name.lower() not in self._valid_parameters_lower:
+                self._raise_with_log(
+                    BeepopParameterError, invalid_parameter_message(name)
+                )
+            ok, _, error = validate_parameter(name.lower(), str(value).strip(), name)
+            if not ok:
+                self._raise_with_log(BeepopParameterError, error)
+
+    def _record_parameters(self, entries: Iterable[tuple[str, str]]) -> None:
+        self._parameters.update((name.lower(), value) for name, value in entries)
+
     def set_parameters(self, parameters: Dict[str, str]) -> Dict[str, str]:
         """
         Set parameters, converting from dict to list format.
@@ -127,17 +141,7 @@ class PythonEngineAdapter:
             BeepopRuntimeError: If parameters cannot be set
         """
         try:
-            # Validate parameter names and values
-            for par_name, par_value in parameters.items():
-                if par_name.lower() not in self._valid_parameters_lower:
-                    self._raise_with_log(
-                        BeepopParameterError, invalid_parameter_message(par_name)
-                    )
-                ok, _, error = validate_parameter(
-                    par_name.lower(), str(par_value).strip(), par_name
-                )
-                if not ok:
-                    self._raise_with_log(BeepopParameterError, error)
+            self._validate_parameters(parameters.items())
 
             # Convert dict to list format
             param_list = [f"{k}={v}" for k, v in parameters.items()]
@@ -146,7 +150,7 @@ class PythonEngineAdapter:
             success = self.model.set_ic_variables_v(param_list, reset_ics=False)
 
             if success:
-                self._parameters.update(parameters)
+                self._record_parameters(parameters.items())
                 return parameters
             else:
                 self._raise_with_log(BeepopRuntimeError, "Error setting parameters")
@@ -160,7 +164,7 @@ class PythonEngineAdapter:
 
     def get_parameters(self) -> Dict[str, str]:
         """Get currently set parameters with lowercase keys."""
-        return {k.lower(): v for k, v in self._parameters.items()}
+        return dict(self._parameters)
 
     def load_parameter_file(self, file_path: str) -> bool:
         """
@@ -172,40 +176,11 @@ class PythonEngineAdapter:
             BeepopRuntimeError: If parameters cannot be loaded
         """
         try:
-            # Try to open and read file to catch OSError early
-            with open(file_path, "r") as f:
-                lines = f.readlines()
-
-            # Validate parameter names and values before loading
-            for line in lines:
-                clean_line = line.strip()
-                if clean_line and not clean_line.startswith("#") and "=" in clean_line:
-                    raw_name, raw_value = clean_line.split("=", 1)
-                    param_name = raw_name.strip().lower()
-                    if param_name not in self._valid_parameters_lower:
-                        self._raise_with_log(
-                            BeepopParameterError,
-                            invalid_parameter_message(raw_name.strip()),
-                        )
-                    ok, _, error = validate_parameter(
-                        param_name, raw_value.strip(), raw_name.strip()
-                    )
-                    if not ok:
-                        self._raise_with_log(BeepopParameterError, error)
-
-            success = self.model.load_parameter_file(file_path)
-
-            # If successful, parse file to track parameters
+            entries = read_parameter_file(file_path)
+            self._validate_parameters(entries)
+            success = self.model._apply_parameter_file_entries(file_path, entries)
             if success:
-                for line in lines:
-                    clean_line = line.strip()
-                    if (
-                        clean_line
-                        and not clean_line.startswith("#")
-                        and "=" in clean_line
-                    ):
-                        key, value = clean_line.split("=", 1)
-                        self._parameters[key.strip()] = value.strip()
+                self._record_parameters(entries)
                 return True
             else:
                 self._raise_with_log(BeepopRuntimeError, "Error loading parameter file")
@@ -264,11 +239,8 @@ class PythonEngineAdapter:
         """
         try:
             with open(file_path, "r") as f:
-                lines = [
-                    line.strip()
-                    for line in f
-                    if line.strip() and not line.startswith("#")
-                ]
+                stripped = (line.strip() for line in f)
+                lines = [line for line in stripped if line and not line.startswith("#")]
         except Exception:
             self._raise_with_log(BeepopFileError, "Residue file is invalid.")
 
@@ -293,11 +265,19 @@ class PythonEngineAdapter:
     def set_latitude(self, latitude: float) -> bool:
         """Set latitude via Python engine."""
         try:
-            return self.model.set_latitude(latitude)
+            success = self.model.set_latitude(latitude)
+            if success and "latitude" in self._parameters:
+                self._parameters["latitude"] = latitude
+            return success
         except Exception as e:
             if self.verbose:
                 print(f"Error setting latitude: {e}")
             return False
+
+    def get_latitude(self) -> float:
+        """Get the latitude in use by the Python engine."""
+        _, latitude = self.model.get_latitude()
+        return latitude
 
     def run_simulation(self) -> Optional[pd.DataFrame]:
         """

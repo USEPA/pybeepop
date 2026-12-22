@@ -136,7 +136,7 @@ params = beepop.get_parameters()
 
 > **Note**: Parameters not explicitly set will use BeePop+ default values. See the [parameter list](https://usepa.github.io/pybeepop/parameters.html) for details.
 
-> **Note**: Numeric parameters are validated when they are set. A value outside the range listed for it in the [parameter reference](https://usepa.github.io/pybeepop/parameters.html), or a fractional value for an integer parameter, raises `BeepopParameterError` and leaves the previously set parameters unchanged.
+> **Note**: If `set_parameters()` or `load_parameter_file()` fails, none of the settings in that update are applied. A value outside the range listed in the [parameter reference](https://usepa.github.io/pybeepop/parameters.html), or a fractional value for an integer parameter, raises `BeepopParameterError`.
 
 
 ## Minimal Working Example

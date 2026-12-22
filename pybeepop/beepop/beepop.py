@@ -53,13 +53,16 @@ Notes:
     and analysis integration.
 """
 
-from datetime import datetime
+from copy import copy, deepcopy
+from datetime import datetime, timedelta
+import math
 import re
 import io
 import pandas as pd
 from typing import List, Tuple, Optional, Any
 from pybeepop.beepop.session import VarroaPopSession
 from pybeepop.beepop.colony import Colony
+from pybeepop.beepop.parameters import read_parameter_file
 from pybeepop.beepop.weatherevents import Event, WeatherEvents
 from pybeepop.beepop.nutrientcontaminationtable import (
     SNCElement,
@@ -320,39 +323,9 @@ class BeePop:
             bool: True if file was loaded and parameters set successfully
         """
         try:
-            with open(file_path, "r") as f:
-                lines = f.readlines()
-
-            # Parse lines into key=value pairs (matching PyBeePop implementation)
-            parameter_pairs = []
-            for line in lines:
-                # Remove whitespace and newlines, skip empty lines and comments
-                clean_line = line.replace(" ", "").replace("\n", "").strip()
-                if clean_line and not clean_line.startswith("#") and "=" in clean_line:
-                    parameter_pairs.append(clean_line)
-
-            if not parameter_pairs:
-                if self._is_error_reporting_enabled():
-                    self._add_to_error_list(
-                        f"No valid parameters found in file: {file_path}"
-                    )
-                return False
-
-            # Use existing set_ic_variables_v method to set all parameters
-            success = self.set_ic_variables_v(parameter_pairs, reset_ics=False)
-
-            if success:
-                if self._is_info_reporting_enabled():
-                    self._add_to_info_list(
-                        f"Loaded {len(parameter_pairs)} parameters from {file_path}"
-                    )
-            else:
-                if self._is_error_reporting_enabled():
-                    self._add_to_error_list(
-                        f"Failed to load parameters from {file_path}"
-                    )
-
-            return success
+            return self._apply_parameter_file_entries(
+                file_path, read_parameter_file(file_path)
+            )
 
         except FileNotFoundError:
             if self._is_error_reporting_enabled():
@@ -364,6 +337,25 @@ class BeePop:
                     f"Error loading parameter file {file_path}: {str(e)}"
                 )
             return False
+
+    def _apply_parameter_file_entries(
+        self, file_path: str, entries: list[tuple[str, str]]
+    ) -> bool:
+        if not entries:
+            if self._is_error_reporting_enabled():
+                self._add_to_error_list(f"No valid parameters found in file: {file_path}")
+            return False
+
+        # Spaces inside parameter file entries are ignored.
+        pairs = [f"{name}={value}".replace(" ", "") for name, value in entries]
+        if not self.set_ic_variables_v(pairs, reset_ics=False):
+            if self._is_error_reporting_enabled():
+                self._add_to_error_list(f"Failed to load parameters from {file_path}")
+            return False
+
+        if self._is_info_reporting_enabled():
+            self._add_to_info_list(f"Loaded {len(entries)} parameters from {file_path}")
+        return True
 
     # Initial Conditions Methods
 
@@ -410,7 +402,7 @@ class BeePop:
     def set_ic_variables_v(self, nv_pairs: List[str], reset_ics: bool = True) -> bool:
         """
         Port of SetICVariablesV().
-        Set initial condition variables from list of name=value pairs.
+        Apply all initial condition variables together, or leave them unchanged.
 
         Args:
             nv_pairs: List of "name=value" strings
@@ -419,6 +411,35 @@ class BeePop:
         Returns:
             bool: True if successful
         """
+        try:
+            if not nv_pairs and not reset_ics:
+                return True
+
+            nv_pairs = list(nv_pairs)
+            staged = copy(self)
+            # Only Latitude mutates weather during a parameter update.
+            changes_latitude = any(
+                pair.partition("=")[0].strip().lower() == "latitude"
+                for pair in nv_pairs
+            )
+            memo = (
+                {} if changes_latitude else {id(self.session.weather): self.session.weather}
+            )
+            staged.session = deepcopy(self.session, memo)
+            error_count = len(staged.session.get_error_list())
+            if not staged._apply_ic_variables(nv_pairs, reset_ics):
+                for error in staged.session.get_error_list()[error_count:]:
+                    self._add_to_error_list(error)
+                return False
+
+            self.session = staged.session
+            return True
+        except Exception as e:
+            if self._is_error_reporting_enabled():
+                self._add_to_error_list(f"Error applying parameter batch: {e}")
+            return False
+
+    def _apply_ic_variables(self, nv_pairs: List[str], reset_ics: bool) -> bool:
         try:
             if reset_ics:
                 # Clear date range value lists before loading new ICs
@@ -473,7 +494,10 @@ class BeePop:
     def set_weather_s(self, weather_event_string: str) -> bool:
         """
         Port of SetWeatherS().
-        Set weather from a single weather event string.
+        Append one day of weather from a weather event string.
+
+        If weather is already loaded, the record must be for the day after the last
+        loaded day. Call clear_weather() first to start a new record.
 
         Args:
             weather_event_string: Weather string in format: "Date,MaxTemp,MinTemp,AvgTemp,Windspeed,Rainfall,DaylightHours"
@@ -481,35 +505,16 @@ class BeePop:
         Returns:
             bool: True if successful
         """
-        try:
-            weather_events = self._get_weather()
-            event = self._weather_string_to_event(weather_event_string)
-
-            if event and weather_events:
-                if hasattr(event, "update_forage_attribute_for_event") and hasattr(
-                    self.session, "get_latitude"
-                ):
-                    event.update_forage_attribute_for_event(
-                        self.session.get_latitude(), getattr(event, "windspeed", 0.0)
-                    )
-                if hasattr(weather_events, "add_event"):
-                    weather_events.add_event(event)
-                return True
-            else:
-                if self._is_error_reporting_enabled():
-                    self._add_to_error_list(
-                        f"Bad Weather String Format: {weather_event_string}"
-                    )
-                return False
-        except Exception as e:
-            if self._is_error_reporting_enabled():
-                self._add_to_error_list(f"Exception in set_weather_s: {str(e)}")
-            return False
+        return self._load_weather_batch([weather_event_string], replace=False)
 
     def set_weather_v(self, weather_event_string_list: List[str]) -> bool:
         """
         Port of SetWeatherV().
-        Set weather from a list of weather event strings.
+        Append weather from a list of weather event strings.
+
+        Records must be for consecutive days and, if weather is already loaded, start
+        the day after the last loaded day. If any record is rejected, none are added.
+        Call clear_weather() first to start a new record.
 
         Args:
             weather_event_string_list: List of weather strings
@@ -517,32 +522,78 @@ class BeePop:
         Returns:
             bool: True if all successful
         """
+        return self._load_weather_batch(weather_event_string_list, replace=False)
+
+    def _load_weather_batch(self, weather_strings: List[str], *, replace: bool) -> bool:
         try:
-            success = True
-            for weather_str in weather_event_string_list:
-                if not self.set_weather_s(weather_str):
-                    success = False
-                    break
-
             weather = self.session.get_weather()
-            if weather and weather.get_total_events() > 0:
-                # Only set simulation dates from weather if they haven't been explicitly set
-                # This preserves user-defined SimStart/SimEnd parameters
-                if (
-                    not hasattr(self.session, "_sim_dates_explicitly_set")
-                    or not self.session._sim_dates_explicitly_set
-                ):
-                    self.session.set_sim_start(weather.get_beginning_time())
-                    self.session.set_sim_end(weather.get_ending_time())
-                weather.set_initialized(True)
-            else:
-                success = False
+            if weather is None:
+                return False
 
-            return success
+            events = []
+            for weather_str in weather_strings:
+                event = self._weather_string_to_event(weather_str)
+                if event is None:
+                    if self._is_error_reporting_enabled():
+                        self._add_to_error_list(
+                            f"Bad Weather String Format: {weather_str}. Expected "
+                            "Date,MaxTemp,MinTemp,AvgTemp,Windspeed,Rainfall with a "
+                            "valid date and no blank or non-finite values."
+                        )
+                    return False
+                events.append(event)
+
+            existing_events = [] if replace else weather.events
+            if not events and not existing_events:
+                if self._is_error_reporting_enabled():
+                    self._add_to_error_list("No weather records to load.")
+                return False
+
+            date_error = self._weather_date_sequence_error(existing_events, events)
+            if date_error:
+                if self._is_error_reporting_enabled():
+                    self._add_to_error_list(date_error)
+                return False
+
+            for event in events:
+                self._update_weather_event_forage(event)
+
+            if replace:
+                weather.clear_all_events()
+            weather.events.extend(events)
+
+            self.session.update_sim_dates_from_weather()
+            weather.set_initialized(True)
+            return True
         except Exception as e:
             if self.session.is_error_reporting_enabled():
-                self.session.add_to_error_list(f"Exception in set_weather_v: {str(e)}")
+                self.session.add_to_error_list(f"Error loading weather records: {e}")
             return False
+
+    def _update_weather_event_forage(self, event) -> None:
+        if hasattr(event, "update_forage_attribute_for_event") and hasattr(
+            self.session, "get_latitude"
+        ):
+            event.update_forage_attribute_for_event(
+                self.session.get_latitude(), getattr(event, "windspeed", 0.0)
+            )
+
+    @staticmethod
+    def _weather_date_sequence_error(existing_events, new_events) -> Optional[str]:
+        previous_date = existing_events[-1].time.date() if existing_events else None
+        for event in new_events:
+            current_date = event.time.date()
+            if previous_date is not None and current_date != previous_date + timedelta(
+                days=1
+            ):
+                expected_date = previous_date + timedelta(days=1)
+                return (
+                    "Weather dates must be consecutive daily records; "
+                    f"expected {expected_date:%m/%d/%Y}, got "
+                    f"{current_date:%m/%d/%Y}."
+                )
+            previous_date = current_date
+        return None
 
     def clear_weather(self) -> bool:
         """
@@ -562,7 +613,7 @@ class BeePop:
 
     def set_weather_from_file(self, file_path: str, delimiter: str = None) -> bool:
         """
-        Helper method to load weather data from a CSV or tab-separated file.
+        Replace weather data with records from a CSV or tab-separated file.
 
         Args:
             file_path: Path to the weather file
@@ -634,8 +685,7 @@ class BeePop:
                         )
                     return False
 
-            # Use set_weather_v to process all weather strings
-            return self.set_weather_v(weather_strings)
+            return self._load_weather_batch(weather_strings, replace=True)
 
         except FileNotFoundError:
             if self._is_error_reporting_enabled():
@@ -651,32 +701,41 @@ class BeePop:
     def set_contamination_table(self, contamination_table_list: List[str]) -> bool:
         """
         Port of SetContaminationTable().
-        Set contamination table from list of strings.
+        Replace the contamination table with records from a list of strings.
+        The first record may be a header. If any other record is invalid, the existing
+        table is unchanged.
 
         Args:
             contamination_table_list: List of "Date,NectarConc,PollenConc" strings
 
         Returns:
-            bool: True if any items were added successfully
+            bool: True if successful
         """
         try:
-            success = False
-            if len(contamination_table_list) > 0:
-                colony = self.session.get_colony()
-                if colony and hasattr(colony, "m_nutrient_ct"):
-                    colony.m_nutrient_ct.remove_all()
+            elements = []
+            for index, record in enumerate(contamination_table_list):
+                element = self._string_to_nutrient_element(record)
+                if element is not None:
+                    elements.append(element)
+                elif index > 0 or not self._is_header(record):
+                    if self._is_error_reporting_enabled():
+                        self._add_to_error_list(
+                            f"Bad Residue Record: {record}. Expected "
+                            "Date,NectarConc,PollenConc with a valid date and no "
+                            "blank or non-finite values."
+                        )
+                    return False
+            if not elements:
+                if self._is_error_reporting_enabled():
+                    self._add_to_error_list("No valid residue records found.")
+                return False
 
-                    for ct_record in contamination_table_list:
-                        element = self._string_to_nutrient_element(ct_record)
-                        if element:
-                            colony.m_nutrient_ct.add_contaminant_conc(element)
-                            success = True  # Set true if any items are added
-
-                    # Enable contamination table if any items were added successfully
-                    if success:
-                        colony.m_nutrient_ct.nutrient_cont_enabled = True
-
-            return success
+            table = self.session.get_colony().m_nutrient_ct
+            table.remove_all()
+            for element in elements:
+                table.add_contaminant_conc(element)
+            table.nutrient_cont_enabled = True
+            return True
         except Exception as e:
             if self.session.is_error_reporting_enabled():
                 self.session.add_to_error_list(
@@ -807,9 +866,20 @@ class BeePop:
         Initialize and run the simulation.
 
         Returns:
-            bool: True if successful
+            bool: True if successful, False if the loaded weather does not cover
+                the simulation dates or an enabled exposure pathway is missing a
+                required parameter
         """
         try:
+            for error in (
+                self.session.get_sim_date_error(),
+                self.session.get_exposure_parameter_error(),
+            ):
+                if error:
+                    if self._is_error_reporting_enabled():
+                        self._add_to_error_list(error)
+                    return False
+
             self.session.initialize_simulation()
             self.session.simulate()
             return True
@@ -1031,8 +1101,8 @@ class BeePop:
             Event object or None if parsing failed
         """
         try:
-            # Split by comma or space
-            tokens = re.split(r"[,\s]+", weather_string.strip())
+            # A comma or tab always separates two fields, so blank fields are kept.
+            tokens = re.split(r" *[,\t] *| +", weather_string.strip())
 
             if len(tokens) < 6:
                 return None
@@ -1054,6 +1124,10 @@ class BeePop:
                 windspeed = float(tokens[4])
                 rainfall = float(tokens[5])
             except (ValueError, IndexError):
+                return None
+            if not all(
+                map(math.isfinite, (max_temp, min_temp, avg_temp, windspeed, rainfall))
+            ):
                 return None
 
             # Create event
@@ -1108,6 +1182,14 @@ class BeePop:
         except Exception:
             return None
 
+    @staticmethod
+    def _is_header(record: str) -> bool:
+        """Return True if the first field is text without digits, such as 'Date'."""
+        first_field = re.split(r"[,\s]", record.strip(), maxsplit=1)[0]
+        return any(map(str.isalpha, first_field)) and not any(
+            map(str.isdigit, first_field)
+        )
+
     def _string_to_nutrient_element(self, element_string: str) -> Optional[Any]:
         """
         Port of String2NutrientElement().
@@ -1122,7 +1204,8 @@ class BeePop:
             SNCElement object or None if parsing failed
         """
         try:
-            tokens = re.split(r"[,\s]+", element_string.strip())
+            # A comma or tab always separates two fields, so blank fields are kept.
+            tokens = re.split(r" *[,\t] *| +", element_string.strip())
 
             if len(tokens) < 3:
                 return None
@@ -1141,6 +1224,8 @@ class BeePop:
                 nectar_conc = float(tokens[1])
                 pollen_conc = float(tokens[2])
             except (ValueError, IndexError):
+                return None
+            if not (math.isfinite(nectar_conc) and math.isfinite(pollen_conc)):
                 return None
 
             # Create element
