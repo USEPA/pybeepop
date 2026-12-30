@@ -471,9 +471,9 @@
       <td>&gt;0</td>
       <td></td>
       <td>2.718282</td>
-      <td>dimensionless</td>
-      <td></td>
-      <td>Octanol/water partition coefficient used to compute  transpiration stream concentration factor and  root concentration factor. Only used when SoilEnabled=true.</td>
+      <td>dimensionless (linear Kow)</td>
+      <td>Linear Kow, NOT log10(Kow). Convert a published logKow with 10**logKow: a logKow of 3.7 is entered as 5011.87.</td>
+      <td>Octanol/water partition coefficient used to compute  transpiration stream concentration factor and  root concentration factor. BeePop+ takes log10 of this value internally. Only used when SoilEnabled=true.</td>
     </tr>
     <tr>
       <td>AIKOC</td>

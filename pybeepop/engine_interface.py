@@ -91,6 +91,15 @@ class BeepopEngineInterface(Protocol):
         """
         ...
 
+    def get_latitude(self) -> float:
+        """
+        Get the geographic latitude used for daylight calculations.
+
+        Returns:
+            float: Latitude in decimal degrees.
+        """
+        ...
+
     def run_simulation(self) -> Optional[pd.DataFrame]:
         """
         Execute the simulation and return results.

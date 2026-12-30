@@ -170,6 +170,60 @@ class TestParameterHandling:
 class TestSimulationExecution:
     """Test running simulations."""
 
+    @pytest.mark.parametrize(
+        "dates",
+        [
+            ["04/01/2023", "04/01/2023"],
+            ["04/02/2023", "04/01/2023"],
+            ["04/01/2023", "04/03/2023"],
+        ],
+        ids=["duplicate", "out-of-order", "missing-day"],
+    )
+    def test_weather_file_rejects_nonconsecutive_dates_atomically(
+        self, tmp_path, dates
+    ):
+        """Invalid date sequences must be rejected before any events are loaded."""
+        from pybeepop import PyBeePop
+
+        weather_file = tmp_path / "invalid_dates.csv"
+        weather_file.write_text(
+            "\n".join(f"{date},20,10,15,2,0,12" for date in dates)
+        )
+        model = PyBeePop()
+
+        with pytest.raises(RuntimeError, match="Weather dates must be consecutive"):
+            model.load_weather(str(weather_file))
+
+        weather = model.engine.model.session.get_weather()
+        assert weather.get_total_events() == 0
+        assert model.weather_file is None
+
+    def test_weather_file_replaces_previous_weather(self, tmp_path):
+        from pybeepop import PyBeePop
+
+        original = tmp_path / "original.csv"
+        original.write_text("04/01/2023,20,10,15,2,0,12\n04/02/2023,20,10,15,2,0,12\n")
+        replacement = tmp_path / "replacement.csv"
+        replacement.write_text("04/02/2023,24,12,18,2,0,12\n04/04/2023,24,12,18,2,0,12\n")
+        model = PyBeePop(weather_file=original)
+        session = model.engine.model.session
+
+        with pytest.raises(RuntimeError, match="expected 04/03/2023, got 04/04/2023"):
+            model.load_weather(replacement)
+
+        assert model.weather_file == original
+        assert session.get_sim_start() == datetime(2023, 4, 1)
+        assert session.get_sim_end() == datetime(2023, 4, 2)
+        assert [event.temp for event in session.get_weather().events] == [15, 15]
+
+        replacement.write_text("04/02/2023,24,12,18,2,0,12\n04/03/2023,24,12,18,2,0,12\n")
+        model.load_weather(replacement)
+
+        assert model.weather_file == replacement
+        assert session.get_sim_start() == datetime(2023, 4, 2)
+        assert session.get_sim_end() == datetime(2023, 4, 3)
+        assert [event.temp for event in session.get_weather().events] == [18, 18]
+
     def test_run_simulation(self, sample_weather_file, sample_parameters):
         """Test running a simulation."""
         from pybeepop import PyBeePop

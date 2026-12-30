@@ -26,6 +26,7 @@ def validate_adapter_interface(adapter) -> bool:
         "load_weather_file",
         "load_residue_file",
         "set_latitude",
+        "get_latitude",
         "run_simulation",
         "get_error_log",
         "get_info_log",

@@ -175,3 +175,7 @@ example_beepop_results.csv
 pybeepop/beepop_test_files/
 scripts/
 docs/pybeepop/
+# local planning and release drafts
+NEXT_RELEASE_PLAN*.md
+RELEASE_NOTES_*.md
+PR_*.md

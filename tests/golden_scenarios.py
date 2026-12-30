@@ -109,8 +109,8 @@ SCENARIOS = {
 }
 
 
-def build_model(scenario_name):
-    """Construct and run one scenario, returning its output DataFrame."""
+def configure_model(scenario_name):
+    """Construct one scenario's model, ready to run."""
     from pybeepop import PyBeePop
 
     scenario = SCENARIOS[scenario_name]
@@ -121,7 +121,12 @@ def build_model(scenario_name):
         model.set_parameters({"VTData": entry})
     if scenario["residue_file"] is not None:
         model.load_residue_file(scenario["residue_file"])
-    return model.run_model()
+    return model
+
+
+def build_model(scenario_name):
+    """Construct and run one scenario, returning its output DataFrame."""
+    return configure_model(scenario_name).run_model()
 
 
 def golden_path(scenario_name):

@@ -84,8 +84,7 @@ class PyBeePop:
         # Validate and set latitude
         if not -90 <= latitude <= 90:
             raise ValueError("Latitude must be between -90 and 90 degrees")
-        self.current_latitude = latitude
-        self.engine.set_latitude(self.current_latitude)
+        self.engine.set_latitude(latitude)
 
         # Initialize file paths and parameters
         self.parameter_file = None
@@ -161,8 +160,14 @@ class PyBeePop:
         """
         Set BeePop+ parameters based on a dictionary {parameter: value}.
 
+        If the update fails, no parameters in the dictionary are applied.
+
         Args:
             parameters (dict): Dictionary of BeePop+ parameters {parameter: value}. See https://doi.org/10.3390/ecologies3030022 or the documentation for valid parameters.
+
+        Note:
+            AIKOW is the linear octanol/water partition coefficient, not logKow.
+            Convert a published logKow with 10**logKow.
 
         Raises:
             TypeError: If parameters is not a dict.
@@ -195,8 +200,12 @@ class PyBeePop:
         """
         if not -90 <= latitude <= 90:
             raise ValueError("Latitude must be between -90 and 90 degrees")
-        self.current_latitude = latitude
         self.engine.set_latitude(latitude)
+
+    @property
+    def current_latitude(self):
+        """float: Current latitude in decimal degrees."""
+        return self.engine.get_latitude()
 
     def get_latitude(self):
         """
@@ -213,6 +222,8 @@ class PyBeePop:
         also be set directly as SimStart/SimEnd using the set_parameters() or
         load_parameters() methods.
 
+        The loaded weather must cover both dates when run_model() is called.
+
         Args:
             start_date (str): Simulation start date in MM/DD/YYYY format.
             end_date (str): Simulation end date in MM/DD/YYYY format.
@@ -228,8 +239,9 @@ class PyBeePop:
         Load a weather file. The file should be a .csv or comma-delimited .txt file where each row denotes:
         Date (MM/DD/YYYY), Max Temp (C), Min Temp (C), Avg Temp (C), Windspeed (m/s), Rainfall (mm), Hours of daylight (optional).
 
-        Note: Loading weather may reset simulation dates (SimStart/SimEnd) to the weather file's date range.
-        Any previously set parameters will be automatically re-applied after weather loading.
+        Records must contain one row per consecutive calendar day. A successful load
+        replaces the previous weather. SimStart and SimEnd each default to the first
+        and last day of the new file unless explicitly set.
 
         Args:
             weather_file (str): Path to the weather file (csv or txt). See docs/weather_readme.txt and manuscript for format details.
@@ -246,64 +258,69 @@ class PyBeePop:
             raise FileNotFoundError(
                 f"Weather file does not exist at path: {weather_file}!"
             )
-        self.weather_file = weather_file
-
         # Load weather via adapter
-        success = self.engine.load_weather_file(self.weather_file)
+        success = self.engine.load_weather_file(weather_file)
         if not success:
             raise RuntimeError("Failed to load weather file")
+        self.weather_file = weather_file
 
     def load_parameter_file(self, parameter_file):
         """
         Load a .txt file of parameter values to set. Each row of the file is a string with the format 'parameter=value'.
+
+        If loading fails, the previous parameter values and file path are unchanged.
 
         Args:
             parameter_file (str): Path to a txt file of BeePop+ parameters. See https://doi.org/10.3390/ecologies3030022 or the documentation for valid parameters.
 
         Raises:
             FileNotFoundError: If the provided file does not exist at the specified path.
-            ValueError: If a listed parameter is not a valid BeePop+ parameter.
+            ValueError: If a listed parameter is not a valid BeePop+ parameter, or if a
+                line is not blank, a '#' comment, or in 'parameter=value' format.
         """
         if not os.path.isfile(parameter_file):
             raise FileNotFoundError(
                 f"Paramter file does not exist at path: {parameter_file}!"
             )
-        self.parameter_file = parameter_file
-
         # Load parameter file via adapter
         # Note: adapter will raise ValueError for invalid parameters
-        success = self.engine.load_parameter_file(self.parameter_file)
+        success = self.engine.load_parameter_file(parameter_file)
         if not success:
             raise RuntimeError("Failed to load parameter file")
+        self.parameter_file = parameter_file
 
     def load_residue_file(self, residue_file):
         """
         Load a .csv or comma-delimited .txt file of pesticide residues in pollen/nectar. Each row should specify Date (MM/DD/YYYY),
         Concentration in nectar (g A.I. / g), Concentration in pollen (g A.I. / g). Values can be in scientific notation (e.g., "9.00E-08").
+        The first row may be a header. Blank lines and lines starting with '#' are ignored.
+
+        A successful load replaces the previous residue data. If loading fails, the previous data and file path are unchanged.
 
         Args:
             residue_file (str): Path to the residue .csv or .txt file. See docs/residue_file_readme.txt and manuscript for format details.
 
         Raises:
             FileNotFoundError: If the provided file does not exist at the specified path.
+            RuntimeError: If any row has an invalid date or a missing or invalid concentration.
         """
         if not os.path.isfile(residue_file):
             raise FileNotFoundError(
                 f"Residue file does not exist at path: {residue_file}!"
             )
-        self.residue_file = residue_file
-
         # Load residue file via adapter
-        success = self.engine.load_residue_file(self.residue_file)
+        success = self.engine.load_residue_file(residue_file)
         if not success:
             raise RuntimeError("Failed to load residue file")
+        self.residue_file = residue_file
 
     def run_model(self):
         """
         Run the BeePop+ model simulation.
 
         Raises:
-            RuntimeError: If the weather file has not yet been set.
+            RuntimeError: If the weather file has not yet been set, or if the loaded
+                weather does not cover every day from SimStart to SimEnd.
 
         Returns:
             pandas.DataFrame: DataFrame of daily time series results for the BeePop+ run, including colony size, adult workers, brood, eggs, and other metrics.

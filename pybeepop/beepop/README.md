@@ -156,13 +156,13 @@ if beepop.run_simulation():
 - `set_ic_variables_v(pairs: List[str], reset_ics: bool = True)` → bool - Set multiple initial conditions
 
 #### Weather Data
-- `set_weather_s(weather_string: str)` → bool - Set single weather event
-- `set_weather_v(weather_list: List[str])` → bool - Set multiple weather events
+- `set_weather_s(weather_string: str)` → bool - Append one day of weather, which must follow the last loaded day
+- `set_weather_v(weather_list: List[str])` → bool - Append consecutive days of weather, which must follow the last loaded day
 - `set_weather_from_file(file_path: str, delimiter: str = None)` → bool - **NEW**: Load weather from file
-- `clear_weather()` → bool - Clear weather data
+- `clear_weather()` → bool - Clear weather data, for example before loading a new record with `set_weather_v`
 
 #### Contamination
-- `set_contamination_table(data: List[str])` → bool - Set contamination table
+- `set_contamination_table(data: List[str])` → bool - Replace the contamination table; the first record may be a header
 - `clear_contamination_table()` → bool - Clear contamination table
 
 #### Error/Info Reporting
@@ -186,7 +186,7 @@ Date, MaxTemp(°C), MinTemp(°C), AvgTemp(°C), Windspeed(m/s), Rainfall(mm), Da
 
 Example: `"01/15/2023,12.5,2.1,7.3,3.2,0.0,9.5"`
 
-**Weather File Format:** CSV or tab-separated files are supported. The `set_weather_from_file()` method auto-detects delimiters and handles headers.
+**Weather File Format:** CSV or tab-separated files are supported. Weather rows must be chronological and contain exactly one row per calendar day; duplicate dates, out-of-order rows, and gaps are rejected. A successful `set_weather_from_file()` replaces any previously loaded weather.
 
 ### Initial Conditions Format
 Initial condition pairs should be in "name=value" format:

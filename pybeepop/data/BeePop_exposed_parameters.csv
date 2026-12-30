@@ -42,7 +42,7 @@ AIAdultSlopeContact,Float,0,<20,4,dimensionless,Typical range: 1 to 9,"Slope par
 AIAdultLD50Contact,Float,>0,,999,ug/bee,,"Contact median lethal dose for Adults, in ug/bee"
 AILarvaSlope,Float,0,<20,4,dimensionless,Typical range: 1 to 9,"Slope parameter for the larval oral dose-response curve, which is a two-parameter Hill (log-logistic) model."
 AILarvaLD50,Float,>0,,999,ug/bee,,"Oral median lethal dose for Larvae, in ug/bee"
-AIKOW,Float,>0,,2.718282,dimensionless,,Octanol/water partition coefficient used to compute  transpiration stream concentration factor and  root concentration factor. Only used when SoilEnabled=true.
+AIKOW,Float,>0,,2.718282,dimensionless (linear Kow),"Linear Kow, NOT log10(Kow). Convert a published logKow with 10**logKow: a logKow of 3.7 is entered as 5011.87.",Octanol/water partition coefficient used to compute  transpiration stream concentration factor and  root concentration factor. BeePop+ takes log10 of this value internally. Only used when SoilEnabled=true.
 AIKOC,Float,>0,,300,mL/g organic carbon,,Organic carbon partition coefficient used in the soil contamination pathway soil-water partition term. Only used when SoilEnabled=true.
 AIHalfLife,Float,>0,,15,days,,Active ingredient half-life used to decay foliar exposure after application. Only used when FoliarEnable=true.
 AIContactFactor,Float,0,,2.7,dimensionless,,Factor used with EAppRate to convert foliar application rate into forager contact dose.  Only used when FoliarEnabled=true.
