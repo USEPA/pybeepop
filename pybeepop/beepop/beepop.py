@@ -630,7 +630,7 @@ class BeePop:
         Windspeed in km/h, Rainfall in mm, DaylightHours as decimal hours.
         """
         try:
-            with open(file_path, "r", encoding="utf-8") as file:
+            with open(file_path, "r", encoding="utf-8-sig") as file:
                 lines = file.readlines()
 
             if not lines:

@@ -28,7 +28,8 @@ def read_parameter_file(file_path: str) -> list[tuple[str, str]]:
         BeepopParameterError: If any other line is not in 'parameter=value' format.
     """
     entries = []
-    with open(file_path, "r") as handle:
+    # Non-ASCII text is only expected in comments, so undecodable bytes are replaced.
+    with open(file_path, "r", encoding="utf-8-sig", errors="replace") as handle:
         for line_number, line in enumerate(handle, 1):
             line = line.strip()
             if not line or line.startswith("#"):

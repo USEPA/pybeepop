@@ -228,6 +228,53 @@ def test_residue_load_replaces_previous_data(tmp_path):
     assert model.residue_file == second
 
 
+# File encodings
+
+
+ENCODINGS = ["utf-8", "utf-8-sig", "cp1252"]
+
+
+@pytest.mark.parametrize("encoding", ENCODINGS)
+@pytest.mark.parametrize(
+    "first_line",
+    ["# Hive kept at 35°C\n", "\n", "ICQueenStrength=3\n"],
+    ids=["comment", "blank", "parameter"],
+)
+def test_parameter_file_accepts_common_encodings(tmp_path, first_line, encoding):
+    path = tmp_path / "parameters.txt"
+    path.write_text(first_line + "ICWorkerAdults=77\n", encoding=encoding)
+    model = PyBeePop(parameter_file=path)
+    assert model.get_parameters()["icworkeradults"] == "77"
+
+
+@pytest.mark.parametrize("encoding", ENCODINGS)
+@pytest.mark.parametrize(
+    "first_line",
+    ["# Measured in µg/g\n", "\n", "Date,Nectar (µg/g),Pollen (µg/g)\n", ""],
+    ids=["comment", "blank", "header", "data"],
+)
+def test_residue_file_accepts_common_encodings(tmp_path, first_line, encoding):
+    path = tmp_path / "residues.csv"
+    rows = "04/01/2023,1e-6,2e-6\n04/02/2023,3e-6,4e-6\n"
+    path.write_text(first_line + rows, encoding=encoding)
+    model = PyBeePop(residue_file=path)
+    table = model.engine.model.session.get_colony().m_nutrient_ct
+    assert [f"{r.nc_date:%m/%d/%Y}" for r in table.cont_date_array] == [
+        "04/01/2023",
+        "04/02/2023",
+    ]
+
+
+@pytest.mark.parametrize("encoding", ENCODINGS)
+def test_weather_file_accepts_common_encodings(tmp_path, encoding):
+    path = tmp_path / "weather.csv"
+    rows = [GOOD_ROW, with_field(0, "04/02/2023")]
+    path.write_text("\n".join(rows), encoding=encoding)
+    model = PyBeePop(weather_file=path)
+    events = model.engine.model.session.get_weather().events
+    assert [f"{e.time:%m/%d/%Y}" for e in events] == ["04/01/2023", "04/02/2023"]
+
+
 # Engine parameter updates
 
 
